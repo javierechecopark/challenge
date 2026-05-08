@@ -45,6 +45,7 @@ textarea{resize:vertical;line-height:1.6;}
 .badge{display:inline-block;padding:.18rem .65rem;border-radius:20px;font-size:.68rem;font-weight:600;}
 .b-gold{background:rgba(212,160,23,.2);color:var(--amber);border:1px solid rgba(212,160,23,.3);}
 .b-green{background:rgba(74,140,92,.2);color:var(--lime);border:1px solid rgba(74,140,92,.3);}
+.b-red{background:rgba(220,60,60,.2);color:#ff8a8a;border:1px solid rgba(220,60,60,.3);}
 .t0{background:rgba(239,154,154,.12);color:#ef9a9a;border:1px solid rgba(239,154,154,.3);}
 .t1{background:rgba(144,202,249,.12);color:#90caf9;border:1px solid rgba(144,202,249,.3);}
 .t2{background:rgba(255,241,118,.12);color:#fff176;border:1px solid rgba(255,241,118,.3);}
@@ -137,6 +138,13 @@ textarea{resize:vertical;line-height:1.6;}
 @keyframes fadeIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
 .scoring-legend{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.75rem;}
 .sleg{flex:1;min-width:80px;padding:.4rem .6rem;border-radius:8px;text-align:center;font-size:.72rem;}
+/* Diagnostic bar */
+#diag-bar{position:fixed;bottom:0;left:0;right:0;background:rgba(13,31,24,.97);border-top:1px solid rgba(212,160,23,.2);
+  padding:.5rem 1rem;font-size:.72rem;color:var(--muted);z-index:9999;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;}
+#diag-status{width:10px;height:10px;border-radius:50%;background:#666;flex-shrink:0;}
+#diag-status.ok{background:#4caf50;}
+#diag-status.err{background:#ef5350;}
+#diag-status.loading{background:var(--amber);animation:pulse 1s infinite;}
 </style>
 </head>
 <body>
@@ -159,7 +167,7 @@ textarea{resize:vertical;line-height:1.6;}
       <p>Join with a room code — answer fast to earn more points</p>
     </div>
   </div>
-  <p class="muted center" style="font-size:.78rem;max-width:380px;">Share this same link with everyone. Host creates the room first, players join with the 4-letter code.</p>
+  <div id="fb-status-msg" style="font-size:.8rem;text-align:center;margin-top:.5rem;"></div>
 </div>
 
 <!-- HOST SETUP -->
@@ -183,6 +191,7 @@ textarea{resize:vertical;line-height:1.6;}
         <button class="btn btn-s" onclick="previewTeams()">Preview Teams</button>
         <button class="btn btn-p" id="create-btn" onclick="createRoom()" disabled>🚀 Create Room</button>
       </div>
+      <div id="create-err" style="display:none;margin-top:1rem;padding:.85rem;border-radius:10px;background:rgba(220,60,60,.15);border:1px solid rgba(220,60,60,.3);color:#ff8a8a;font-size:.83rem;"></div>
     </div>
   </div>
 </div>
@@ -203,7 +212,7 @@ textarea{resize:vertical;line-height:1.6;}
       <div id="host-teams-display"></div>
     </div>
     <div class="card" style="padding:1.2rem;margin-bottom:1.5rem;font-size:.83rem;color:var(--muted);line-height:1.8;">
-      <strong style="color:var(--lime);">⚡ Quick-fire scoring (all teams answer every question):</strong>
+      <strong style="color:var(--lime);">⚡ Speed scoring (all teams answer every question):</strong>
       <div class="scoring-legend mt1">
         <div class="sleg" style="background:rgba(52,168,83,.2);color:#a5d6a7;border:1px solid rgba(52,168,83,.3);">0–10s<br><strong>15 pts</strong></div>
         <div class="sleg" style="background:rgba(139,195,74,.15);color:var(--lime);border:1px solid rgba(139,195,74,.3);">10–20s<br><strong>10 pts</strong></div>
@@ -224,8 +233,8 @@ textarea{resize:vertical;line-height:1.6;}
     <div class="card" style="padding:1.75rem;">
       <div class="mb2"><label class="lbl">Your Name</label><input id="p-name" type="text" placeholder="Enter your name..." maxlength="30"/></div>
       <div class="mb2"><label class="lbl">Room Code</label><input id="p-code" class="rcode-in" type="text" placeholder="XXXX" maxlength="4" oninput="this.value=this.value.toUpperCase()"/></div>
-      <button class="btn btn-p btn-block" onclick="playerJoin()">🌴 Join Room</button>
-      <div id="join-err" style="display:none;color:#ff8a8a;font-size:.83rem;margin-top:.75rem;text-align:center;"></div>
+      <button class="btn btn-p btn-block" id="join-btn" onclick="playerJoin()">🌴 Join Room</button>
+      <div id="join-err" style="display:none;margin-top:.75rem;padding:.85rem;border-radius:10px;background:rgba(220,60,60,.15);border:1px solid rgba(220,60,60,.3);color:#ff8a8a;font-size:.83rem;line-height:1.5;"></div>
     </div>
   </div>
 </div>
@@ -370,13 +379,18 @@ textarea{resize:vertical;line-height:1.6;}
 
 </div>
 
-<!-- Firebase SDKs -->
+<!-- Diagnostic bar -->
+<div id="diag-bar">
+  <div id="diag-status" class="loading"></div>
+  <span id="diag-msg">Connecting to Firebase...</span>
+</div>
+
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, serverTimestamp }
+import { getFirestore, doc, setDoc, getDoc, onSnapshot, updateDoc, deleteField }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
-// ── FIREBASE INIT ─────────────────────────────────────
+// ── FIREBASE ──────────────────────────────────────────
 const firebaseConfig = {
   apiKey: "AIzaSyCqwKtsXnjCGbYyfJ7NRlYxibQ1Rm1kgOw",
   authDomain: "guatemala-belize-challenge.firebaseapp.com",
@@ -385,25 +399,81 @@ const firebaseConfig = {
   messagingSenderId: "20770728313",
   appId: "1:20770728313:web:83a53f588274446109a7a8"
 };
-const fbApp = initializeApp(firebaseConfig);
-const db = getFirestore(fbApp);
+
+let db;
+function diagSet(status, msg){
+  const s = document.getElementById('diag-status');
+  const m = document.getElementById('diag-msg');
+  if(s){ s.className = status; }
+  if(m){ m.textContent = msg; }
+}
+
+// Init Firebase and test connection
+try {
+  const fbApp = initializeApp(firebaseConfig);
+  db = getFirestore(fbApp);
+  // Test write to confirm rules are open
+  const testRef = doc(db, '_ping', 'test');
+  setDoc(testRef, { t: Date.now() })
+    .then(() => {
+      diagSet('ok', `✅ Firebase connected (project: guatemala-belize-challenge)`);
+      document.getElementById('fb-status-msg').innerHTML =
+        '<span style="color:#4caf50;">✅ Firebase connected — ready to play</span>';
+    })
+    .catch(err => {
+      diagSet('err', `❌ Firebase write failed: ${err.message}`);
+      document.getElementById('fb-status-msg').innerHTML =
+        `<span style="color:#ef5350;">❌ Firebase error: ${err.message}<br>Check Firestore rules — set to allow read, write: if true;</span>`;
+    });
+} catch(e) {
+  diagSet('err', `❌ Firebase init failed: ${e.message}`);
+}
 
 // ── FIRESTORE HELPERS ─────────────────────────────────
-function roomDoc(code){ return doc(db, 'rooms', code.toUpperCase()); }
+function roomRef(code){ return doc(db, 'rooms', code.toUpperCase()); }
 
 async function writeRoom(code, data){
-  await setDoc(roomDoc(code), data);
+  try {
+    await setDoc(roomRef(code), data);
+    diagSet('ok', `Room ${code} written to Firestore ✅`);
+    return true;
+  } catch(e) {
+    diagSet('err', `Write failed: ${e.message}`);
+    return false;
+  }
 }
+
 async function readRoom(code){
-  const snap = await getDoc(roomDoc(code));
-  return snap.exists() ? snap.data() : null;
+  try {
+    const snap = await getDoc(roomRef(code));
+    if(snap.exists()){
+      diagSet('ok', `Room ${code} read OK ✅`);
+      return snap.data();
+    } else {
+      diagSet('err', `Room ${code} does not exist in Firestore`);
+      return null;
+    }
+  } catch(e) {
+    diagSet('err', `Read failed: ${e.message}`);
+    return null;
+  }
 }
+
 async function patchRoom(code, data){
-  await updateDoc(roomDoc(code), data);
+  try {
+    await updateDoc(roomRef(code), data);
+  } catch(e) {
+    // If doc doesn't exist yet, use setDoc merge
+    try { await setDoc(roomRef(code), data, { merge: true }); }
+    catch(e2) { diagSet('err', `Patch failed: ${e2.message}`); }
+  }
 }
+
 function listenRoom(code, cb){
-  return onSnapshot(roomDoc(code), snap => {
+  return onSnapshot(roomRef(code), snap => {
     if(snap.exists()) cb(snap.data());
+  }, err => {
+    diagSet('err', `Listener error: ${err.message}`);
   });
 }
 
@@ -411,12 +481,7 @@ function listenRoom(code, cb){
 const TNAMES = ['Team 🦜','Team 🐆','Team 🌺','Team 🐊','Team 🦋'];
 const TC = ['t0','t1','t2','t3','t4'];
 const TIMER_SECS = 30;
-
-function calcPts(elapsed){
-  if(elapsed <= 10) return 15;
-  if(elapsed <= 20) return 10;
-  return 5;
-}
+function calcPts(e){ return e<=10?15:e<=20?10:5; }
 
 const QS = [
   {q:"Casa Santo Domingo in Antigua was built within the ruins of what kind of institution?",opts:["A royal governor's palace","A Dominican convent","A colonial coffee estate","A military barracks"],c:1,cat:"History",dest:"Guatemala"},
@@ -430,7 +495,7 @@ const QS = [
   {q:"What adventure activity does Casa Santo Domingo's Cultural Park offer, with views of 3 volcanoes?",opts:["River rafting","Canopy zipline","ATV tours","Paragliding"],c:1,cat:"Activities",dest:"Guatemala"},
   {q:"Which three Mayan sites is Las Lagunas Boutique Hotel best positioned to visit?",opts:["Tikal, Uaxactún & Yaxhá","Copán, Quiriguá & Tikal","Caracol, Lamanai & Tikal","Xunantunich, Caracol & Tikal"],c:0,cat:"Location",dest:"Guatemala"},
   {q:"Casa Santo Domingo has how many permanent museums on its property?",opts:["Two","Four","Six","Eight"],c:2,cat:"Property",dest:"Guatemala"},
-  {q:"What type of private amenity does Las Lagunas feature in each of its suites?",opts:["A private infinity pool","A private Jacuzzi on the deck","An overwater platform","A treetop hammock"],c:1,cat:"Property",dest:"Guatemala"},
+  {q:"What private amenity does Las Lagunas feature on each suite deck?",opts:["A private infinity pool","A private Jacuzzi","An overwater platform","A treetop hammock"],c:1,cat:"Property",dest:"Guatemala"},
   {q:"Hotel Atitlán was formerly a what before becoming a hotel?",opts:["A Maya ceremonial site","A working coffee plantation","A colonial church","A sugar cane estate"],c:1,cat:"History",dest:"Guatemala"},
   {q:"Which Guatemala City hotel in our portfolio is part of the Hyatt brand?",opts:["Hotel San Carlos","Casa Santo Domingo","Hyatt Centric Guatemala City","Boluntiku Hotel"],c:2,cat:"Property",dest:"Guatemala"},
   {q:"La Lancha, the Coppola property in Petén, sits on the shores of which lake?",opts:["Quexil Lagoon","Lake Atitlán","Lake Petén Itzá","Laguna Yaxhá"],c:2,cat:"Location",dest:"Guatemala"},
@@ -444,7 +509,7 @@ const QS = [
   {q:"Cayo Espanto in Belize is marketed as what type of exclusive experience?",opts:["Rainforest treetop lodge","A fully private island resort","An overwater bungalow complex","A luxury cave hotel"],c:1,cat:"Property",dest:"Belize"},
   {q:"Chan Chich Lodge is uniquely built on top of what?",opts:["An ancient Mayan plaza","A dormant volcanic crater","A coral atoll","A freshwater cenote"],c:0,cat:"Property",dest:"Belize"},
   {q:"Naia Resort and Spa is located in which Belizean coastal destination?",opts:["Ambergris Caye","Hopkins Village","San Ignacio","Placencia"],c:3,cat:"Location",dest:"Belize"},
-  {q:"Which of our Belize properties in the Cayo district is part of the Hilton portfolio?",opts:["Alaia Belize","Gaia River Lodge","Itz'ana Belize","Ka'ana Resort"],c:1,cat:"Property",dest:"Belize"},
+  {q:"Which Belize Cayo district property is part of the Hilton portfolio?",opts:["Alaia Belize","Gaia River Lodge","Itz'ana Belize","Ka'ana Resort"],c:1,cat:"Property",dest:"Belize"},
   {q:"Copal Tree Lodge is located in which remote Belizean district?",opts:["Cayo","Stann Creek","Toledo / Punta Gorda","Orange Walk"],c:2,cat:"Location",dest:"Belize"},
   {q:"Blancaneaux Lodge in Belize is owned by which famous film director?",opts:["Steven Spielberg","Francis Ford Coppola","James Cameron","Martin Scorsese"],c:1,cat:"Property",dest:"Belize"},
   {q:"Which Belize property sits on Glover's Reef Atoll, a UNESCO World Heritage Site?",opts:["Cayo Espanto","Ray Caye Island Resort","Manta Island Resort","Prana Maya Resort"],c:2,cat:"Location",dest:"Belize"},
@@ -466,73 +531,89 @@ const PROFILES = [
 
 // ── STATE ─────────────────────────────────────────────
 let G = {
-  role: null, roomCode: null, myName: null, myTeamIdx: null,
-  teams: [], scores: [],
-  currentQ: 0, currentProf: 0,
-  timerIv: null, unsubscribe: null,
-  qStart: null,
-  myAnsweredQ: -1,
+  role:null, roomCode:null, myName:null, myTeamIdx:null,
+  teams:[], scores:[],
+  currentQ:0, currentProf:0,
+  timerIv:null, unsubscribe:null,
+  qStart:null, myAnsweredQ:-1,
 };
-let lastPhase = null, lastQ = -1, lastProf = -1, revealDone = false;
+let lastPhase=null, lastQ=-1, lastProf=-1, revealDone=false;
 
-// ── SCREENS ───────────────────────────────────────────
 function show(id){
-  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.getElementById('s-'+id)?.classList.add('active');
 }
 
 // ── LOBBY ─────────────────────────────────────────────
-window.chooseRole = function(r){ G.role = r; show(r==='host' ? 'host-setup' : 'player-join'); }
+window.chooseRole = r => { G.role=r; show(r==='host'?'host-setup':'player-join'); };
 
 // ── HOST SETUP ────────────────────────────────────────
-window.previewTeams = function(){
+window.previewTeams = () => {
   const names = document.getElementById('names-input').value.split('\n').map(n=>n.trim()).filter(Boolean);
-  if(names.length < 2){ alert('Enter at least 2 names.'); return; }
+  if(names.length<2){ alert('Enter at least 2 names.'); return; }
   const n = parseInt(document.getElementById('n-teams').value);
-  const sh = [...names].sort(() => Math.random() - .5);
-  G.teams = Array.from({length:n}, (_,i) => ({name: TNAMES[i], members: []}));
-  sh.forEach((nm,i) => G.teams[i%n].members.push(nm));
-  G.scores = G.teams.map(() => ({quickfire:0, profiles:0}));
+  const sh = [...names].sort(()=>Math.random()-.5);
+  G.teams = Array.from({length:n},(_,i)=>({name:TNAMES[i],members:[]}));
+  sh.forEach((nm,i)=>G.teams[i%n].members.push(nm));
+  G.scores = G.teams.map(()=>({quickfire:0,profiles:0}));
   const el = document.getElementById('team-preview');
-  el.style.display = 'block';
-  el.innerHTML = '<div style="display:flex;gap:.6rem;flex-wrap:wrap;">' +
-    G.teams.map((t,i) => `<div class="card-dark" style="padding:.75rem 1rem;flex:1;min-width:110px;">
+  el.style.display='block';
+  el.innerHTML='<div style="display:flex;gap:.6rem;flex-wrap:wrap;">'+
+    G.teams.map((t,i)=>`<div class="card-dark" style="padding:.75rem 1rem;flex:1;min-width:110px;">
       <div class="${TC[i]}" style="font-size:.72rem;font-weight:600;margin-bottom:.35rem;display:inline-block;padding:.15rem .6rem;border-radius:10px;">${t.name}</div>
       ${t.members.map(m=>`<div style="font-size:.76rem;color:var(--muted);">• ${m}</div>`).join('')}
-    </div>`).join('') + '</div>';
-  document.getElementById('create-btn').disabled = false;
-}
+    </div>`).join('')+'</div>';
+  document.getElementById('create-btn').disabled=false;
+};
 
-window.createRoom = async function(){
+window.createRoom = async () => {
+  const btn = document.getElementById('create-btn');
+  btn.disabled=true; btn.textContent='Creating...';
+  const errEl = document.getElementById('create-err');
+  errEl.style.display='none';
+
   const code = Math.random().toString(36).substring(2,6).toUpperCase();
   G.roomCode = code;
+
   const roomData = {
-    phase: 'waiting',
-    teams: G.teams,
-    scores: G.scores,
-    currentQ: 0,
-    currentProf: 0,
-    qAnswers: {},
-    profAnswers: {},
-    timerStart: null,
-    revealed: false,
-    createdAt: Date.now()
+    phase:'waiting', teams:G.teams, scores:G.scores,
+    currentQ:0, currentProf:0,
+    qAnswers:{}, profAnswers:{},
+    timerStart:null, revealed:false,
+    createdAt:Date.now()
   };
-  await writeRoom(code, roomData);
-  document.getElementById('display-code').textContent = code;
+
+  const ok = await writeRoom(code, roomData);
+  if(!ok){
+    errEl.style.display='block';
+    errEl.innerHTML='❌ Could not write to Firebase. Check:<br>1. Firestore rules are set to <code>allow read, write: if true;</code><br>2. Database is in <strong>Native mode</strong> (not Datastore mode)<br>3. Check browser console for the exact error';
+    btn.disabled=false; btn.textContent='🚀 Create Room';
+    return;
+  }
+
+  // Verify it can be read back
+  const verify = await readRoom(code);
+  if(!verify){
+    errEl.style.display='block';
+    errEl.innerHTML='❌ Room was written but could not be read back. Check Firestore rules.';
+    btn.disabled=false; btn.textContent='🚀 Create Room';
+    return;
+  }
+
+  document.getElementById('display-code').textContent=code;
   renderHostWaitTeams();
   show('host-wait');
-  // Listen for player joins
+
   G.unsubscribe = listenRoom(code, st => {
-    const tot = st.teams.reduce((s,t) => s + t.members.length, 0);
+    const tot = st.teams.reduce((s,t)=>s+t.members.length,0);
     const el = document.getElementById('joined-count');
-    if(el) el.textContent = `${tot} joined`;
+    if(el) el.textContent=`${tot} joined`;
   });
-}
+};
 
 function renderHostWaitTeams(){
   document.getElementById('host-teams-display').innerHTML =
-    G.teams.map((t,i) => `<div style="margin-bottom:.65rem;">
+    G.teams.map((t,i)=>`<div style="margin-bottom:.65rem;">
       <span class="${TC[i]}" style="font-size:.75rem;font-weight:600;display:inline-block;padding:.15rem .7rem;border-radius:12px;margin-bottom:.3rem;">${t.name}</span>
       <div style="display:flex;flex-wrap:wrap;gap:.35rem;padding-left:.4rem;">
         ${t.members.map(m=>`<span style="font-size:.75rem;color:var(--muted);background:rgba(255,255,255,.04);padding:.1rem .45rem;border-radius:5px;">${m}</span>`).join('')}
@@ -540,452 +621,410 @@ function renderHostWaitTeams(){
 }
 
 // ── PLAYER JOIN ───────────────────────────────────────
-window.playerJoin = async function(){
+window.playerJoin = async () => {
   const name = document.getElementById('p-name').value.trim();
   const code = document.getElementById('p-code').value.trim().toUpperCase();
+  const errEl = document.getElementById('join-err');
+  const btn = document.getElementById('join-btn');
+  errEl.style.display='none';
+
   if(!name){ showErr('Enter your name.'); return; }
-  if(code.length !== 4){ showErr('Enter the 4-letter room code.'); return; }
-  G.roomCode = code; G.myName = name;
+  if(code.length!==4){ showErr('Enter the 4-letter room code.'); return; }
 
+  btn.disabled=true; btn.textContent='Joining...';
+  G.roomCode=code; G.myName=name;
+
+  diagSet('loading', `Looking up room ${code}...`);
   const st = await readRoom(code);
-  if(!st){ showErr('Room not found. Check the code and make sure the host has created the room.'); return; }
-  if(st.phase !== 'waiting'){ showErr('Game already in progress.'); return; }
 
-  G.teams = st.teams; G.scores = st.scores;
-  let found = false;
-  G.teams.forEach((t,i) => { if(t.members.includes(name)){ G.myTeamIdx = i; found = true; } });
-  if(!found){
-    let min = Infinity, idx = 0;
-    G.teams.forEach((t,i) => { if(t.members.length < min){ min = t.members.length; idx = i; } });
-    G.myTeamIdx = idx;
-    G.teams[idx].members.push(name);
-    await patchRoom(code, { teams: G.teams });
+  if(!st){
+    showErr(`Room "${code}" not found in Firebase. Make sure:<br>• The host has clicked "Create Room" successfully<br>• You typed the code correctly (${code})<br>• The Firebase connection is working (see status bar at bottom)`);
+    btn.disabled=false; btn.textContent='🌴 Join Room';
+    return;
   }
-
-  document.getElementById('p-team-msg').textContent = `You're on ${G.teams[G.myTeamIdx].name}`;
-  show('player-wait');
-  animDots('wdots');
-
-  // Real-time listener
-  G.unsubscribe = listenRoom(code, handleSnapshot);
-}
-
-function showErr(m){ const e = document.getElementById('join-err'); e.style.display='block'; e.textContent=m; }
-
-// ── REAL-TIME SNAPSHOT HANDLER (players) ──────────────
-function handleSnapshot(st){
-  G.teams = st.teams; G.scores = st.scores;
-
-  if(st.phase !== lastPhase){
-    lastPhase = st.phase; revealDone = false;
-    if(st.phase === 'qf'){
-      G.currentQ = st.currentQ; lastQ = st.currentQ; G.myAnsweredQ = -1;
-      show('qf');
-      document.getElementById('qf-badge').textContent = '⚡ Quick-fire — Answer Fast!';
-      renderQF(st); startTimer(TIMER_SECS, st.timerStart, false);
-    }
-    if(st.phase === 'half'){
-      clearInterval(G.timerIv); renderHalf(st, 'player'); show('half'); animDots('hdots');
-    }
-    if(st.phase === 'profiles'){
-      G.currentProf = st.currentProf; lastProf = st.currentProf;
-      show('profiles'); renderProf(st, 'player');
-    }
-    if(st.phase === 'results'){ showResults(st); }
+  if(st.phase!=='waiting'){
+    showErr('Game already in progress. Ask the host to start a new game.');
+    btn.disabled=false; btn.textContent='🌴 Join Room';
     return;
   }
 
-  if(st.phase === 'qf'){
-    // New question?
-    if(st.currentQ !== lastQ){
-      lastQ = st.currentQ; G.currentQ = st.currentQ; G.myAnsweredQ = -1; revealDone = false;
-      renderQF(st); startTimer(TIMER_SECS, st.timerStart, false);
-    }
-    renderAnsGrid(st);
-    renderScores('qf-scores', st.scores);
-    if(st.revealed && !revealDone) showReveal(st);
+  G.teams=st.teams; G.scores=st.scores;
+  let found=false;
+  G.teams.forEach((t,i)=>{ if(t.members.includes(name)){ G.myTeamIdx=i; found=true; } });
+  if(!found){
+    let min=Infinity, idx=0;
+    G.teams.forEach((t,i)=>{ if(t.members.length<min){ min=t.members.length; idx=i; } });
+    G.myTeamIdx=idx; G.teams[idx].members.push(name);
+    await patchRoom(code, {teams:G.teams});
   }
 
-  if(st.phase === 'profiles'){
-    renderScores('prof-scores', st.scores);
-    if(st.currentProf !== lastProf){
-      lastProf = st.currentProf; G.currentProf = st.currentProf;
-      renderProf(st, 'player');
+  document.getElementById('p-team-msg').textContent=`You're on ${G.teams[G.myTeamIdx].name}`;
+  show('player-wait'); animDots('wdots');
+  G.unsubscribe = listenRoom(code, handleSnapshot);
+};
+
+function showErr(m){
+  const e=document.getElementById('join-err');
+  e.style.display='block'; e.innerHTML=m;
+}
+
+// ── REAL-TIME HANDLER (players) ───────────────────────
+function handleSnapshot(st){
+  G.teams=st.teams; G.scores=st.scores;
+
+  if(st.phase!==lastPhase){
+    lastPhase=st.phase; revealDone=false;
+    if(st.phase==='qf'){
+      G.currentQ=st.currentQ; lastQ=st.currentQ; G.myAnsweredQ=-1;
+      show('qf');
+      document.getElementById('qf-badge').textContent='⚡ Quick-fire — Answer Fast!';
+      renderQF(st); startTimer(TIMER_SECS, st.timerStart, false);
     }
-    const myAns = st.profAnswers?.[G.currentProf]?.[G.myTeamIdx];
-    if(myAns?.score !== undefined) showMyGrade(myAns);
+    if(st.phase==='half'){ clearInterval(G.timerIv); renderHalf(st,'player'); show('half'); animDots('hdots'); }
+    if(st.phase==='profiles'){ G.currentProf=st.currentProf; lastProf=st.currentProf; show('profiles'); renderProf(st,'player'); }
+    if(st.phase==='results'){ showResults(st); }
+    return;
+  }
+
+  if(st.phase==='qf'){
+    if(st.currentQ!==lastQ){
+      lastQ=st.currentQ; G.currentQ=st.currentQ; G.myAnsweredQ=-1; revealDone=false;
+      renderQF(st); startTimer(TIMER_SECS, st.timerStart, false);
+    }
+    renderAnsGrid(st); renderScores('qf-scores',st.scores);
+    if(st.revealed&&!revealDone) showReveal(st);
+  }
+  if(st.phase==='profiles'){
+    renderScores('prof-scores',st.scores);
+    if(st.currentProf!==lastProf){ lastProf=st.currentProf; G.currentProf=st.currentProf; renderProf(st,'player'); }
+    const myAns=st.profAnswers?.[G.currentProf]?.[G.myTeamIdx];
+    if(myAns?.score!==undefined) showMyGrade(myAns);
     renderProfHostGrid(st);
   }
 }
 
 // ── HOST START GAME ───────────────────────────────────
-window.hostStartGame = async function(){
-  if(G.unsubscribe){ G.unsubscribe(); G.unsubscribe = null; }
+window.hostStartGame = async () => {
+  if(G.unsubscribe){ G.unsubscribe(); G.unsubscribe=null; }
   const now = Date.now();
-  const update = {
-    phase: 'qf', currentQ: 0, qAnswers: {}, revealed: false, timerStart: now
-  };
-  await patchRoom(G.roomCode, update);
-  G.currentQ = 0; revealDone = false;
+  await patchRoom(G.roomCode, { phase:'qf', currentQ:0, qAnswers:{}, revealed:false, timerStart:now });
+  G.currentQ=0; revealDone=false;
   show('qf');
-  document.getElementById('qf-badge').textContent = '⚡ Quick-fire — Host Panel';
-
-  // Read current state and render
+  document.getElementById('qf-badge').textContent='⚡ Quick-fire — Host Panel';
   const st = await readRoom(G.roomCode);
-  renderQF(st);
-  startTimer(TIMER_SECS, now, true);
-
-  // Host listens too (to see answer updates)
-  G.unsubscribe = listenRoom(G.roomCode, st => {
-    if(st.phase !== 'qf') return;
-    G.scores = st.scores;
-    renderAnsGrid(st);
-    renderScores('qf-scores', st.scores);
-    if(st.revealed && !revealDone) showReveal(st);
+  renderQF(st); startTimer(TIMER_SECS, now, true);
+  G.unsubscribe = listenRoom(G.roomCode, st=>{
+    if(st.phase!=='qf') return;
+    G.scores=st.scores; renderAnsGrid(st); renderScores('qf-scores',st.scores);
+    if(st.revealed&&!revealDone) showReveal(st);
   });
-}
+};
 
-// ── RENDER QF QUESTION ────────────────────────────────
+// ── RENDER QF ─────────────────────────────────────────
 function renderQF(st){
-  const q = QS[st.currentQ];
-  document.getElementById('qf-counter').textContent = `Q ${st.currentQ+1} / ${QS.length}`;
-  document.getElementById('qf-prog').style.width = `${(st.currentQ / QS.length) * 100}%`;
-  document.getElementById('qf-cat').textContent = q.cat;
-  document.getElementById('qf-dest').textContent = q.dest;
-  document.getElementById('qf-text').textContent = q.q;
-  document.getElementById('qf-feedback').style.display = 'none';
-  document.getElementById('qf-next-area').style.display = 'none';
-  const letters = ['A','B','C','D'];
-  const isHost = G.role === 'host';
-  const alreadyAnswered = G.myAnsweredQ === st.currentQ;
-  document.getElementById('qf-opts').innerHTML = q.opts.map((o,i) => `
+  const q=QS[st.currentQ];
+  document.getElementById('qf-counter').textContent=`Q ${st.currentQ+1} / ${QS.length}`;
+  document.getElementById('qf-prog').style.width=`${(st.currentQ/QS.length)*100}%`;
+  document.getElementById('qf-cat').textContent=q.cat;
+  document.getElementById('qf-dest').textContent=q.dest;
+  document.getElementById('qf-text').textContent=q.q;
+  document.getElementById('qf-feedback').style.display='none';
+  document.getElementById('qf-next-area').style.display='none';
+  const letters=['A','B','C','D'];
+  const isHost=G.role==='host';
+  const alreadyAnswered=G.myAnsweredQ===st.currentQ;
+  document.getElementById('qf-opts').innerHTML=q.opts.map((o,i)=>`
     <button class="opt" id="opt-${i}" onclick="submitQFAnswer(${i})"
-      ${isHost || alreadyAnswered ? 'disabled' : ''}>
+      ${isHost||alreadyAnswered?'disabled':''}>
       <span class="ol">${letters[i]}</span>${o}
     </button>`).join('');
-  renderAnsGrid(st);
-  renderScores('qf-scores', st.scores);
+  renderAnsGrid(st); renderScores('qf-scores',st.scores);
 }
 
-// ── PLAYER: SUBMIT ANSWER ─────────────────────────────
-window.submitQFAnswer = async function(idx){
-  if(G.myAnsweredQ === G.currentQ) return;
-  G.myAnsweredQ = G.currentQ;
+// ── SUBMIT ANSWER ─────────────────────────────────────
+window.submitQFAnswer = async idx => {
+  if(G.myAnsweredQ===G.currentQ) return;
+  G.myAnsweredQ=G.currentQ;
+  const q=QS[G.currentQ];
+  const correct=idx===q.c;
+  const elapsed=Math.round((Date.now()-G.qStart)/1000);
+  const pts=correct?calcPts(elapsed):0;
 
-  const q = QS[G.currentQ];
-  const correct = idx === q.c;
-  const elapsed = Math.round((Date.now() - G.qStart) / 1000);
-  const pts = correct ? calcPts(elapsed) : 0;
-
-  document.querySelectorAll('#s-qf .opt').forEach(b => b.disabled = true);
+  document.querySelectorAll('#s-qf .opt').forEach(b=>b.disabled=true);
   document.getElementById(`opt-${idx}`)?.classList.add('chosen');
 
-  const fb = document.getElementById('qf-feedback');
-  fb.style.display = 'block';
+  const fb=document.getElementById('qf-feedback');
+  fb.style.display='block';
   if(correct){
-    fb.innerHTML = `<div class="fb fb-ok">✅ Correct! +${pts} pts for ${G.teams[G.myTeamIdx].name} (answered in ${elapsed}s)</div>`;
-    const pop = document.createElement('div'); pop.className = 'pts-pop';
-    pop.textContent = `+${pts} pts`; document.body.appendChild(pop);
-    setTimeout(() => pop.remove(), 1700);
+    fb.innerHTML=`<div class="fb fb-ok">✅ Correct! +${pts} pts for ${G.teams[G.myTeamIdx].name} (${elapsed}s)</div>`;
+    const pop=document.createElement('div'); pop.className='pts-pop';
+    pop.textContent=`+${pts} pts`; document.body.appendChild(pop);
+    setTimeout(()=>pop.remove(),1700);
   } else {
-    fb.innerHTML = `<div class="fb fb-no">❌ Not quite — correct answer will be revealed when time is up</div>`;
+    fb.innerHTML=`<div class="fb fb-no">❌ Not quite — correct answer revealed after everyone answers</div>`;
   }
 
-  // Update scores locally
-  if(pts > 0) G.scores[G.myTeamIdx].quickfire += pts;
+  if(pts>0) G.scores[G.myTeamIdx].quickfire+=pts;
 
-  // Write answer to Firestore using dot-notation to avoid overwriting other teams
-  const answerKey = `qAnswers.${G.myTeamIdx}`;
-  const scoresKey = `scores`;
-  await patchRoom(G.roomCode, {
-    [answerKey]: { chosen: idx, correct, pts, elapsed },
+  const updates = {
+    [`qAnswers.${G.myTeamIdx}`]: {chosen:idx, correct, pts, elapsed},
     scores: G.scores
-  });
+  };
+  await patchRoom(G.roomCode, updates);
 
-  renderScores('qf-scores', G.scores);
-
-  // Check if all teams answered — if so, trigger reveal
+  // Auto-reveal if all teams answered
   const st = await readRoom(G.roomCode);
-  if(st && G.teams.every((_,i) => st.qAnswers?.[i] !== undefined)){
-    await patchRoom(G.roomCode, { revealed: true });
+  if(st && G.teams.every((_,i)=>st.qAnswers?.[i]!==undefined)){
+    await patchRoom(G.roomCode, {revealed:true});
   }
-}
+  renderScores('qf-scores',G.scores);
+};
 
 // ── REVEAL ────────────────────────────────────────────
 function showReveal(st){
-  revealDone = true;
-  const q = QS[st.currentQ];
-  document.querySelectorAll('#s-qf .opt').forEach((b,i) => {
-    b.disabled = true;
-    if(i === q.c) b.classList.add('correct');
+  revealDone=true;
+  const q=QS[st.currentQ];
+  document.querySelectorAll('#s-qf .opt').forEach((b,i)=>{
+    b.disabled=true;
+    if(i===q.c) b.classList.add('correct');
     else if(b.classList.contains('chosen')) b.classList.add('wrong');
   });
-  const summaryParts = G.teams.map((t,i) => {
-    const a = st.qAnswers?.[i];
-    if(!a) return `${t.name}: no answer`;
-    return a.correct ? `${t.name} ✅ +${a.pts} (${a.elapsed}s)` : `${t.name} ❌`;
+  const parts=G.teams.map((t,i)=>{
+    const a=st.qAnswers?.[i];
+    if(!a) return`${t.name}: no answer`;
+    return a.correct?`${t.name} ✅ +${a.pts} (${a.elapsed}s)`:`${t.name} ❌`;
   });
-  const fb = document.getElementById('qf-feedback');
+  const fb=document.getElementById('qf-feedback');
   if(!fb.querySelector('.fb')){
-    fb.style.display = 'block';
-    const anyCorrect = G.teams.some((_,i) => st.qAnswers?.[i]?.correct);
-    fb.innerHTML = anyCorrect
-      ? `<div class="fb fb-ok">✅ Correct: "${q.opts[q.c]}" — ${summaryParts.join(' · ')}</div>`
-      : `<div class="fb fb-time">⏱ Time's up! Correct: "${q.opts[q.c]}" — ${summaryParts.join(' · ')}</div>`;
+    fb.style.display='block';
+    const any=G.teams.some((_,i)=>st.qAnswers?.[i]?.correct);
+    fb.innerHTML=any
+      ?`<div class="fb fb-ok">✅ Correct: "${q.opts[q.c]}" — ${parts.join(' · ')}</div>`
+      :`<div class="fb fb-time">⏱ Time's up! Correct: "${q.opts[q.c]}" — ${parts.join(' · ')}</div>`;
   }
-  if(G.role === 'host') document.getElementById('qf-next-area').style.display = 'block';
+  if(G.role==='host') document.getElementById('qf-next-area').style.display='block';
   renderAnsGrid(st);
 }
 
-// ── HOST: NEXT QUESTION ───────────────────────────────
-window.hostNextQ = async function(){
-  clearInterval(G.timerIv); revealDone = false;
+// ── NEXT QUESTION ─────────────────────────────────────
+window.hostNextQ = async () => {
+  clearInterval(G.timerIv); revealDone=false;
   G.currentQ++;
-  if(G.currentQ >= QS.length){
-    // Halftime
-    const st = await readRoom(G.roomCode);
-    await patchRoom(G.roomCode, { phase: 'half', scores: G.scores });
-    if(G.unsubscribe){ G.unsubscribe(); G.unsubscribe = null; }
-    renderHalf(st, 'host'); show('half');
+  if(G.currentQ>=QS.length){
+    const st=await readRoom(G.roomCode);
+    await patchRoom(G.roomCode,{phase:'half',scores:G.scores});
+    if(G.unsubscribe){G.unsubscribe();G.unsubscribe=null;}
+    renderHalf(st,'host'); show('half');
   } else {
-    const now = Date.now();
-    await patchRoom(G.roomCode, {
-      currentQ: G.currentQ, qAnswers: {}, revealed: false, timerStart: now
-    });
-    const st = await readRoom(G.roomCode);
-    renderQF(st);
-    startTimer(TIMER_SECS, now, true);
+    const now=Date.now();
+    await patchRoom(G.roomCode,{currentQ:G.currentQ,qAnswers:{},revealed:false,timerStart:now});
+    const st=await readRoom(G.roomCode);
+    renderQF(st); startTimer(TIMER_SECS,now,true);
   }
-}
+};
 
 // ── TIMER ─────────────────────────────────────────────
-function startTimer(secs, timerStart, isHost){
+function startTimer(secs,timerStart,isHost){
   clearInterval(G.timerIv);
-  G.qStart = timerStart || Date.now();
-  const elapsed = timerStart ? Math.floor((Date.now() - timerStart) / 1000) : 0;
-  let t = Math.max(0, secs - elapsed);
+  G.qStart=timerStart||Date.now();
+  const elapsed=timerStart?Math.floor((Date.now()-timerStart)/1000):0;
+  let t=Math.max(0,secs-elapsed);
   updateTimerUI(t);
-  G.timerIv = setInterval(async () => {
+  G.timerIv=setInterval(async()=>{
     t--; updateTimerUI(t);
-    if(t <= 0){
+    if(t<=0){
       clearInterval(G.timerIv);
       if(isHost){
-        const st = await readRoom(G.roomCode);
-        if(st && !st.revealed){
-          await patchRoom(G.roomCode, { revealed: true });
-        }
-        const st2 = await readRoom(G.roomCode);
-        showReveal(st2 || { currentQ: G.currentQ, qAnswers: {} });
-        document.getElementById('qf-next-area').style.display = 'block';
+        await patchRoom(G.roomCode,{revealed:true});
+        const st=await readRoom(G.roomCode);
+        showReveal(st||{currentQ:G.currentQ,qAnswers:{}});
+        document.getElementById('qf-next-area').style.display='block';
       }
     }
-  }, 1000);
+  },1000);
 }
-
 function updateTimerUI(t){
-  const ring = document.getElementById('t-ring'), num = document.getElementById('t-num');
-  if(!ring || !num) return;
-  const circ = 182, off = circ - (t / TIMER_SECS) * circ;
-  ring.style.strokeDashoffset = off;
-  const c = t > 15 ? '#f5c842' : t > 7 ? '#ff9800' : '#ef5350';
-  ring.style.stroke = c; num.style.color = c; num.textContent = t;
+  const ring=document.getElementById('t-ring'),num=document.getElementById('t-num');
+  if(!ring||!num)return;
+  ring.style.strokeDashoffset=182-(t/TIMER_SECS)*182;
+  const c=t>15?'#f5c842':t>7?'#ff9800':'#ef5350';
+  ring.style.stroke=c; num.style.color=c; num.textContent=t;
 }
 
 // ── ANS GRID ──────────────────────────────────────────
 function renderAnsGrid(st){
-  const el = document.getElementById('qf-ans-grid'); if(!el) return;
-  el.innerHTML = G.teams.map((t,i) => {
-    const a = st.qAnswers?.[i];
-    if(!a) return `<div class="ans-cell a-wait">${t.name}<br>⏳ thinking...</div>`;
-    if(st.revealed){
-      if(a.correct) return `<div class="ans-cell a-correct">${t.name}<br>✅ +${a.pts} pts<br><span style="font-size:.68rem;opacity:.8;">${a.elapsed}s</span></div>`;
-      return `<div class="ans-cell a-wrong">${t.name}<br>❌ 0 pts</div>`;
-    }
-    return `<div class="ans-cell a-in">${t.name}<br>✅ answered</div>`;
+  const el=document.getElementById('qf-ans-grid');if(!el)return;
+  el.innerHTML=G.teams.map((t,i)=>{
+    const a=st.qAnswers?.[i];
+    if(!a)return`<div class="ans-cell a-wait">${t.name}<br>⏳</div>`;
+    if(st.revealed) return a.correct
+      ?`<div class="ans-cell a-correct">${t.name}<br>✅ +${a.pts}<br><span style="font-size:.65rem">${a.elapsed}s</span></div>`
+      :`<div class="ans-cell a-wrong">${t.name}<br>❌</div>`;
+    return`<div class="ans-cell a-in">${t.name}<br>✅ in</div>`;
   }).join('');
 }
 
 // ── HALFTIME ──────────────────────────────────────────
-function renderHalf(st, role){
-  document.getElementById('half-scores').innerHTML =
-    G.teams.map((t,i) => `<div class="hcard card-dark">
+function renderHalf(st,role){
+  document.getElementById('half-scores').innerHTML=
+    G.teams.map((t,i)=>`<div class="hcard card-dark">
       <div class="${TC[i]}" style="font-size:.72rem;font-weight:600;display:inline-block;padding:.12rem .6rem;border-radius:10px;margin-bottom:.35rem;">${t.name}</div>
-      <div class="hn">${st.scores[i]?.quickfire || 0}</div>
+      <div class="hn">${st.scores[i]?.quickfire||0}</div>
       <div style="font-size:.7rem;color:var(--muted);">pts</div>
     </div>`).join('');
-  document.getElementById('half-host-btn').style.display = role === 'host' ? 'block' : 'none';
-  document.getElementById('half-wait').style.display = role === 'player' ? 'block' : 'none';
-}
-
-// ── HOST: START PROFILES ──────────────────────────────
-window.hostStartProfiles = async function(){
-  await patchRoom(G.roomCode, { phase: 'profiles', currentProf: 0, profAnswers: {} });
-  G.currentProf = 0; show('profiles');
-  const st = await readRoom(G.roomCode);
-  renderProf(st, 'host');
-  // Listen for submissions
-  G.unsubscribe = listenRoom(G.roomCode, st => {
-    if(st.phase !== 'profiles') return;
-    G.scores = st.scores;
-    renderScores('prof-scores', st.scores);
-    renderProfHostGrid(st);
-    if(st.phase === 'results') showResults(st);
-  });
+  document.getElementById('half-host-btn').style.display=role==='host'?'block':'none';
+  document.getElementById('half-wait').style.display=role==='player'?'block':'none';
 }
 
 // ── PROFILES ──────────────────────────────────────────
-function renderProf(st, role){
-  document.getElementById('prof-counter').textContent = `Profile ${st.currentProf+1} / ${PROFILES.length}`;
-  document.getElementById('prof-prog').style.width = `${(st.currentProf / PROFILES.length) * 100}%`;
-  document.getElementById('prof-text').textContent = PROFILES[st.currentProf];
-  document.getElementById('prof-grade-results').style.display = 'none';
-  document.getElementById('prof-host-next').style.display = 'none';
-  if(role === 'host'){
-    document.getElementById('prof-player-area').style.display = 'none';
-    document.getElementById('prof-host-area').style.display = 'block';
-    document.getElementById('prof-host-actions').style.display = 'block';
-    document.getElementById('prof-grade-btn').disabled = false;
+window.hostStartProfiles = async () => {
+  await patchRoom(G.roomCode,{phase:'profiles',currentProf:0,profAnswers:{}});
+  G.currentProf=0; show('profiles');
+  const st=await readRoom(G.roomCode); renderProf(st,'host');
+  G.unsubscribe=listenRoom(G.roomCode,st=>{
+    if(st.phase!=='profiles'&&st.phase!=='results')return;
+    if(st.phase==='results'){showResults(st);return;}
+    G.scores=st.scores; renderScores('prof-scores',st.scores); renderProfHostGrid(st);
+  });
+};
+
+function renderProf(st,role){
+  document.getElementById('prof-counter').textContent=`Profile ${st.currentProf+1} / ${PROFILES.length}`;
+  document.getElementById('prof-prog').style.width=`${(st.currentProf/PROFILES.length)*100}%`;
+  document.getElementById('prof-text').textContent=PROFILES[st.currentProf];
+  document.getElementById('prof-grade-results').style.display='none';
+  document.getElementById('prof-host-next').style.display='none';
+  if(role==='host'){
+    document.getElementById('prof-player-area').style.display='none';
+    document.getElementById('prof-host-area').style.display='block';
+    document.getElementById('prof-host-actions').style.display='block';
+    document.getElementById('prof-grade-btn').disabled=false;
     renderProfHostGrid(st);
   } else {
-    document.getElementById('prof-host-area').style.display = 'none';
-    document.getElementById('prof-player-area').style.display = 'block';
-    document.getElementById('prof-answer').value = '';
-    document.getElementById('prof-wc').textContent = '0 / 200 words';
-    document.getElementById('prof-wc').className = 'wc';
-    document.getElementById('prof-submit-btn').style.display = 'block';
-    document.getElementById('prof-submitted').style.display = 'none';
-    const mg = document.getElementById('prof-my-grade'); mg.style.display = 'none'; mg.dataset.shown = '';
-    document.getElementById('prof-host-actions').style.display = 'none';
-    document.getElementById('prof-ans-label').textContent = `${G.teams[G.myTeamIdx]?.name || 'Your Team'}'s Answer`;
+    document.getElementById('prof-host-area').style.display='none';
+    document.getElementById('prof-player-area').style.display='block';
+    document.getElementById('prof-answer').value='';
+    document.getElementById('prof-wc').textContent='0 / 200 words';
+    document.getElementById('prof-wc').className='wc';
+    document.getElementById('prof-submit-btn').style.display='block';
+    document.getElementById('prof-submitted').style.display='none';
+    const mg=document.getElementById('prof-my-grade');mg.style.display='none';mg.dataset.shown='';
+    document.getElementById('prof-host-actions').style.display='none';
+    document.getElementById('prof-ans-label').textContent=`${G.teams[G.myTeamIdx]?.name||'Your Team'}'s Answer`;
   }
-  renderScores('prof-scores', st.scores);
+  renderScores('prof-scores',st.scores);
 }
 
 function renderProfHostGrid(st){
-  const el = document.getElementById('prof-host-grid'); if(!el) return;
-  const ans = st.profAnswers?.[st.currentProf] || {};
-  el.innerHTML = G.teams.map((t,i) => `
-    <div class="ans-cell ${ans[i] ? 'a-in' : 'a-wait'}">
-      ${t.name}<br>${ans[i] ? '✅ submitted' : '⏳ writing...'}
-    </div>`).join('');
+  const el=document.getElementById('prof-host-grid');if(!el)return;
+  const ans=st.profAnswers?.[G.currentProf]||{};
+  el.innerHTML=G.teams.map((t,i)=>`
+    <div class="ans-cell ${ans[i]?'a-in':'a-wait'}">${t.name}<br>${ans[i]?'✅':'⏳'}</div>`).join('');
 }
 
-window.wcUpdate = function(){
-  const ta = document.getElementById('prof-answer');
-  const w = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0;
-  const el = document.getElementById('prof-wc');
-  el.textContent = `${w} / 200 words`; el.className = 'wc' + (w > 200 ? ' over' : '');
-}
+window.wcUpdate=()=>{
+  const ta=document.getElementById('prof-answer');
+  const w=ta.value.trim()?ta.value.trim().split(/\s+/).length:0;
+  const el=document.getElementById('prof-wc');
+  el.textContent=`${w} / 200 words`;el.className='wc'+(w>200?' over':'');
+};
 
-window.playerSubmit = async function(){
-  const text = document.getElementById('prof-answer').value.trim();
-  const w = text ? text.split(/\s+/).length : 0;
-  if(w > 200){ alert('Please shorten to 200 words or fewer.'); return; }
-  document.getElementById('prof-submit-btn').style.display = 'none';
-  document.getElementById('prof-submitted').style.display = 'block';
-  const key = `profAnswers.${G.currentProf}.${G.myTeamIdx}`;
-  await patchRoom(G.roomCode, { [key]: { text } });
-}
+window.playerSubmit=async()=>{
+  const text=document.getElementById('prof-answer').value.trim();
+  const w=text?text.split(/\s+/).length:0;
+  if(w>200){alert('Please shorten to 200 words or fewer.');return;}
+  document.getElementById('prof-submit-btn').style.display='none';
+  document.getElementById('prof-submitted').style.display='block';
+  await patchRoom(G.roomCode,{[`profAnswers.${G.currentProf}.${G.myTeamIdx}`]:{text}});
+};
 
 function showMyGrade(ans){
-  const el = document.getElementById('prof-my-grade');
-  if(el.dataset.shown === '1') return; el.dataset.shown = '1';
-  el.style.display = 'block'; el.style.padding = '1rem';
-  el.innerHTML = `<div style="display:flex;gap:.75rem;align-items:flex-start;">
+  const el=document.getElementById('prof-my-grade');
+  if(el.dataset.shown==='1')return;el.dataset.shown='1';
+  el.style.display='block';el.style.padding='1rem';
+  el.innerHTML=`<div style="display:flex;gap:.75rem;align-items:flex-start;">
     <div class="grade-num">${ans.score}/10</div>
     <div class="grade-fb">${ans.feedback}</div>
   </div>`;
-  document.getElementById('prof-submitted').innerHTML = '<span class="badge b-green">✅ Graded! Waiting for next profile...</span>';
+  document.getElementById('prof-submitted').innerHTML='<span class="badge b-green">✅ Graded! Waiting for next profile...</span>';
 }
 
-// ── HOST: GRADE ───────────────────────────────────────
-window.hostGrade = async function(){
-  document.getElementById('prof-grade-btn').disabled = true;
-  document.getElementById('prof-host-actions').style.display = 'none';
-  const res = document.getElementById('prof-grade-results');
-  res.style.display = 'block';
-  res.innerHTML = '<div style="text-align:center;padding:1rem;color:var(--muted);">🤖 AI grading all team answers...</div>';
-  const st = await readRoom(G.roomCode);
-  const answers = st?.profAnswers?.[G.currentProf] || {};
-  const grades = await Promise.all(G.teams.map((_,i) => gradeAnswer(PROFILES[G.currentProf], answers[i]?.text || '')));
-  res.innerHTML = G.teams.map((t,i) => `
+window.hostGrade=async()=>{
+  document.getElementById('prof-grade-btn').disabled=true;
+  document.getElementById('prof-host-actions').style.display='none';
+  const res=document.getElementById('prof-grade-results');
+  res.style.display='block';
+  res.innerHTML='<div style="text-align:center;padding:1rem;color:var(--muted);">🤖 AI grading all answers...</div>';
+  const st=await readRoom(G.roomCode);
+  const answers=st?.profAnswers?.[G.currentProf]||{};
+  const grades=await Promise.all(G.teams.map((_,i)=>gradeAnswer(PROFILES[G.currentProf],answers[i]?.text||'')));
+  res.innerHTML=G.teams.map((t,i)=>`
     <div class="grade-card ${TC[i]}" style="margin-bottom:.6rem;">
       <div style="font-size:.73rem;font-weight:600;margin-bottom:.35rem;">${t.name}</div>
-      <div style="font-size:.8rem;color:var(--muted);font-style:italic;margin-bottom:.5rem;">"${(answers[i]?.text||'No answer').substring(0,110)}${(answers[i]?.text||'').length>110?'...':''}"</div>
+      <div style="font-size:.8rem;color:var(--muted);font-style:italic;margin-bottom:.5rem;">"${(answers[i]?.text||'No answer').substring(0,100)}..."</div>
       <div style="display:flex;gap:.65rem;align-items:flex-start;">
         <div class="grade-num">${grades[i].score}/10</div>
         <div class="grade-fb">${grades[i].feedback}</div>
       </div>
     </div>`).join('');
-
-  grades.forEach((g,i) => { G.scores[i].profiles += g.score; });
-
-  // Write grades + updated scores back
-  const updates = { scores: G.scores };
-  grades.forEach((g,i) => {
-    updates[`profAnswers.${G.currentProf}.${i}.score`] = g.score;
-    updates[`profAnswers.${G.currentProf}.${i}.feedback`] = g.feedback;
+  grades.forEach((g,i)=>{G.scores[i].profiles+=g.score;});
+  const updates={scores:G.scores};
+  grades.forEach((g,i)=>{
+    updates[`profAnswers.${G.currentProf}.${i}.score`]=g.score;
+    updates[`profAnswers.${G.currentProf}.${i}.feedback`]=g.feedback;
   });
-  await patchRoom(G.roomCode, updates);
+  await patchRoom(G.roomCode,updates);
+  document.getElementById('prof-host-next').style.display='block';
+  renderScores('prof-scores',G.scores);
+};
 
-  document.getElementById('prof-host-next').style.display = 'block';
-  renderScores('prof-scores', G.scores);
-}
-
-window.hostNextProf = async function(){
+window.hostNextProf=async()=>{
   G.currentProf++;
-  if(G.currentProf >= PROFILES.length){
-    await patchRoom(G.roomCode, { phase: 'results', scores: G.scores });
-    const st = await readRoom(G.roomCode);
-    showResults(st);
+  if(G.currentProf>=PROFILES.length){
+    await patchRoom(G.roomCode,{phase:'results',scores:G.scores});
+    const st=await readRoom(G.roomCode); showResults(st);
   } else {
-    await patchRoom(G.roomCode, { currentProf: G.currentProf });
-    const st = await readRoom(G.roomCode);
-    renderProf(st, 'host');
+    await patchRoom(G.roomCode,{currentProf:G.currentProf});
+    const st=await readRoom(G.roomCode); renderProf(st,'host');
   }
-}
+};
 
 // ── AI GRADING ────────────────────────────────────────
-async function gradeAnswer(profile, answer){
-  if(!answer || answer.length < 5) return {score:0, feedback:"No answer provided."};
-  if(answer.trim().split(/\s+/).length > 220) return {score:0, feedback:"Exceeded 200-word limit."};
-  const prompt = `You are an expert travel advisor grading a hotel trivia game answer about Guatemala and Belize properties.
+async function gradeAnswer(profile,answer){
+  if(!answer||answer.length<5)return{score:0,feedback:"No answer provided."};
+  const prompt=`You are an expert travel advisor grading a hotel trivia game answer about Guatemala and Belize properties.
 Client Profile: "${profile}"
 Team Answer: "${answer}"
 Available hotels — Guatemala: Antigua (Casa Santo Domingo, Villa Bokéh, El Convento, San Rafael Hotel, Posada Del Angel, Villa Las Mil Flores); Guatemala City (Hyatt Centric, Hotel San Carlos); Lake Atitlán (Hotel Atitlán, Casa Palopo, Casa Prana); Petén (Las Lagunas Boutique Hotel, La Lancha, Boluntiku Hotel). Belize: Ambergris Caye (Alaia Belize, Matachica Resort, Las Terrazas, Cayo Espanto); Placencia (Naia Resort, Itz'ana, Turtle Inn, Ray Caye, Prana Maya, Sirenian Bay, Blue Reef); San Ignacio (Ka'ana Resort, Gaia River Lodge, Hidden Valley Inn, Blancaneaux Lodge, The Lodge at Chaa Creek, Sweet Songs Lodge, The Banks); Hopkins (Lodge at Jaguar Reef, Almond Beach); Punta Gorda (Copal Tree Lodge); Caye Caulker (Blu Zen, The Bohemian); Glover's Reef (Manta Island Resort); Gallon Jug (Chan Chich Lodge).
-Score 0–10: hotel/destination fit (5pts) + quality of reasoning (3pts) + specific features cited (2pts).
-Respond ONLY with valid JSON: {"score":7,"feedback":"One or two sentence evaluation."}`;
+Score 0–10: hotel/destination fit (5pts) + reasoning quality (3pts) + specific features cited (2pts).
+Respond ONLY with valid JSON: {"score":7,"feedback":"1-2 sentence evaluation."}`;
   try{
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({model:"claude-sonnet-4-20250514", max_tokens:200,
-        messages:[{role:"user", content:prompt}]})
-    });
-    const data = await res.json();
-    const txt = data.content?.map(c=>c.text||'').join('') || '';
-    const parsed = JSON.parse(txt.replace(/```json|```/g,'').trim());
-    return {score: Math.min(10, Math.max(0, Math.round(parsed.score))), feedback: parsed.feedback};
-  } catch(e){
-    const lower = answer.toLowerCase(); let s = 0;
-    if(['hotel','resort','lodge','casa','villa','alaia',"ka'ana",'chan chich','las lagunas','atitlan'].some(h=>lower.includes(h))) s+=4;
-    if(['antigua','belize','guatemala','atitlan','tikal','ambergris','placencia','san ignacio'].some(d=>lower.includes(d))) s+=3;
-    const w = answer.trim().split(/\s+/).length; if(w>50) s+=2; if(w>100) s+=1;
-    return {score: Math.min(10,s), feedback:"Auto-graded: points for hotel mention, destination, and answer depth."};
+    const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:200,messages:[{role:"user",content:prompt}]})});
+    const data=await res.json();
+    const txt=data.content?.map(c=>c.text||'').join('')||'';
+    const parsed=JSON.parse(txt.replace(/```json|```/g,'').trim());
+    return{score:Math.min(10,Math.max(0,Math.round(parsed.score))),feedback:parsed.feedback};
+  }catch(e){
+    const lower=answer.toLowerCase();let s=0;
+    if(['hotel','resort','lodge','casa','villa','alaia',"ka'ana",'chan chich','las lagunas','atitlan'].some(h=>lower.includes(h)))s+=4;
+    if(['antigua','belize','guatemala','atitlan','tikal','ambergris','placencia','san ignacio'].some(d=>lower.includes(d)))s+=3;
+    const w=answer.trim().split(/\s+/).length;if(w>50)s+=2;if(w>100)s+=1;
+    return{score:Math.min(10,s),feedback:"Auto-graded: points for hotel, destination, and answer depth."};
   }
 }
 
 // ── RESULTS ───────────────────────────────────────────
 function showResults(st){
   clearInterval(G.timerIv);
-  if(G.unsubscribe){ G.unsubscribe(); G.unsubscribe = null; }
-  const ranked = G.teams.map((t,i) => ({
-    name: t.name, tc: TC[i],
-    qf: st.scores[i]?.quickfire || 0,
-    prof: st.scores[i]?.profiles || 0,
-    total: (st.scores[i]?.quickfire||0) + (st.scores[i]?.profiles||0)
-  })).sort((a,b) => b.total - a.total);
-  document.getElementById('winner-title').textContent = `${ranked[0].name} Wins! 🎉`;
-  document.getElementById('podium').innerHTML = ranked.map((t,i) => `
+  if(G.unsubscribe){G.unsubscribe();G.unsubscribe=null;}
+  const ranked=G.teams.map((t,i)=>({name:t.name,tc:TC[i],
+    qf:st.scores[i]?.quickfire||0,prof:st.scores[i]?.profiles||0,
+    total:(st.scores[i]?.quickfire||0)+(st.scores[i]?.profiles||0)}))
+    .sort((a,b)=>b.total-a.total);
+  document.getElementById('winner-title').textContent=`${ranked[0].name} Wins! 🎉`;
+  document.getElementById('podium').innerHTML=ranked.map((t,i)=>`
     <div class="prow ${i===0?'p1':i===1?'p2':'pn'}">
       <div style="font-family:'Playfair Display',serif;font-size:1.4rem;min-width:30px;">${['🥇','🥈','🥉','4️⃣','5️⃣'][i]}</div>
       <div style="flex:1;"><span class="${t.tc}" style="font-weight:600;display:inline-block;padding:.15rem .7rem;border-radius:10px;">${t.name}</span></div>
@@ -995,32 +1034,29 @@ function showResults(st){
   show('results'); launchConfetti();
 }
 
-// ── SCOREBOARD ────────────────────────────────────────
-function renderScores(id, scores){
-  const el = document.getElementById(id); if(!el) return;
-  const max = Math.max(...G.teams.map((_,i) => (scores[i]?.quickfire||0)+(scores[i]?.profiles||0)));
-  el.innerHTML = G.teams.map((t,i) => {
-    const tot = (scores[i]?.quickfire||0)+(scores[i]?.profiles||0);
-    return `<div class="spill ${TC[i]}${tot===max&&tot>0?' leader':''}">
+function renderScores(id,scores){
+  const el=document.getElementById(id);if(!el)return;
+  const max=Math.max(...G.teams.map((_,i)=>(scores[i]?.quickfire||0)+(scores[i]?.profiles||0)));
+  el.innerHTML=G.teams.map((t,i)=>{
+    const tot=(scores[i]?.quickfire||0)+(scores[i]?.profiles||0);
+    return`<div class="spill ${TC[i]}${tot===max&&tot>0?' leader':''}">
       ${t.name}<span class="pts">${tot}</span></div>`;
   }).join('');
 }
 
-// ── CONFETTI ──────────────────────────────────────────
 function launchConfetti(){
-  const c = document.getElementById('confetti');
-  const cols = ['#f5c842','#8bc34a','#ef9a9a','#90caf9','#fff176','#ffab91'];
+  const c=document.getElementById('confetti');
+  const cols=['#f5c842','#8bc34a','#ef9a9a','#90caf9','#fff176','#ffab91'];
   for(let i=0;i<70;i++){
-    const p = document.createElement('div'); p.className='cp';
-    p.style.cssText = `left:${Math.random()*100}vw;width:${Math.random()*10+5}px;height:${Math.random()*10+5}px;background:${cols[~~(Math.random()*cols.length)]};border-radius:${Math.random()>.5?'50%':'2px'};animation-duration:${Math.random()*2+2}s;animation-delay:${Math.random()*2}s;`;
+    const p=document.createElement('div');p.className='cp';
+    p.style.cssText=`left:${Math.random()*100}vw;width:${Math.random()*10+5}px;height:${Math.random()*10+5}px;background:${cols[~~(Math.random()*cols.length)]};border-radius:${Math.random()>.5?'50%':'2px'};animation-duration:${Math.random()*2+2}s;animation-delay:${Math.random()*2}s;`;
     c.appendChild(p);
   }
 }
 
-// ── UTILS ─────────────────────────────────────────────
 function animDots(id){
-  const el = document.getElementById(id); if(!el) return;
-  let d = 0; setInterval(() => { el.textContent = ['.','..','...'][d++%3]; }, 550);
+  const el=document.getElementById(id);if(!el)return;
+  let d=0;setInterval(()=>{el.textContent=['.','..','...'][d++%3];},550);
 }
 </script>
 </body>
